@@ -1,0 +1,25 @@
+[package]
+name = "timewarrior-tui"
+version = "0.1.0"
+edition = "2021"
+description = "Terminal UI for timewarrior"
+license = "MIT"
+
+[lib]
+name = "timewarrior_tui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "timewarrior-tui"
+path = "src/main.rs"
+
+[dependencies]
+ratatui = "0.28"
+crossterm = "0.28"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+shlex = "1"
+
+[features]
+integration = []
