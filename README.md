@@ -23,6 +23,9 @@ Requires `timew` on `PATH`.
 | `x` | stop |
 | `c` | continue (selected, else last) |
 | `t` | add tag to selected |
+| `T` | untag (remove tag) from selected |
+| `n` | new retroactive interval (prompt) |
+| `e` | edit selected (move/shorten/lengthen) |
 | `d` | delete selected (confirm) |
 | `/` | search by tag |
 | `?` | help |

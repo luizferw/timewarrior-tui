@@ -20,6 +20,9 @@ impl RangeKind {
 pub enum PromptKind {
     Start,
     TagAdd { id: u32 },
+    TagRemove { id: u32 },
+    Track,
+    Edit { id: u32 },
     Search,
 }
 

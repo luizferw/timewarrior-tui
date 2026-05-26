@@ -26,7 +26,10 @@ fn normal(key: KeyEvent) -> Option<Msg> {
         (KeyCode::Char('s'), _) => Action::StartPrompt,
         (KeyCode::Char('x'), _) => Action::Stop,
         (KeyCode::Char('c'), _) => Action::Continue,
+        (KeyCode::Char('T'), _) => Action::UntagPrompt,
         (KeyCode::Char('t'), _) => Action::TagPrompt,
+        (KeyCode::Char('n'), _) => Action::TrackPrompt,
+        (KeyCode::Char('e'), _) => Action::EditPrompt,
         (KeyCode::Char('d'), _) => Action::DeletePrompt,
         (KeyCode::Char('/'), _) => Action::SearchPrompt,
         (KeyCode::Char('?'), _) => Action::Help,
@@ -180,6 +183,34 @@ mod tests {
         assert!(matches!(
             translate(k('x'), &m),
             Some(Msg::Action(Action::CloseOverlay))
+        ));
+    }
+
+    #[test]
+    fn normal_shift_t_is_untag_prompt() {
+        let m = Mode::Normal;
+        let key = KeyEvent::new(KeyCode::Char('T'), KeyModifiers::SHIFT);
+        assert!(matches!(
+            translate(key, &m),
+            Some(Msg::Action(Action::UntagPrompt))
+        ));
+    }
+
+    #[test]
+    fn normal_n_is_track_prompt() {
+        let m = Mode::Normal;
+        assert!(matches!(
+            translate(k('n'), &m),
+            Some(Msg::Action(Action::TrackPrompt))
+        ));
+    }
+
+    #[test]
+    fn normal_e_is_edit_prompt() {
+        let m = Mode::Normal;
+        assert!(matches!(
+            translate(k('e'), &m),
+            Some(Msg::Action(Action::EditPrompt))
         ));
     }
 }

@@ -28,6 +28,9 @@ fn label_for(kind: &PromptKind) -> &'static str {
     match kind {
         PromptKind::Start => "start tags:",
         PromptKind::TagAdd { .. } => "add tag:",
+        PromptKind::TagRemove { .. } => "untag:",
         PromptKind::Search => "search:",
+        PromptKind::Track => "track HH:MM-HH:MM tags:",
+        PromptKind::Edit { .. } => "edit (move|shorten|lengthen) <arg>:",
     }
 }

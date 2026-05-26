@@ -35,7 +35,7 @@ pub fn render(frame: &mut Frame, model: &Model, table_state: &mut TableState) {
 }
 
 fn footer(area: Rect, frame: &mut Frame, model: &Model) {
-    let base = "s start | x stop | c continue | t tag | d delete | / search | w week | ? help | q quit";
+    let base = "s start | x stop | c continue | t tag | T untag | n track | e edit | d delete | / search | w week | ? help | q quit";
     let line = match &model.last_error {
         Some(t) => format!("⚠ {} ", t.message),
         None if model.pending => format!("… {base}"),

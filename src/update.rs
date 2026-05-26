@@ -157,10 +157,79 @@ fn submit_prompt(model: &mut Model) -> Option<Cmd> {
                 Some(Cmd::TagAdd(id, trimmed.to_string()))
             }
         }
+        crate::app::PromptKind::TagRemove { id } => {
+            let trimmed = buffer.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(Cmd::TagRemove(id, trimmed.to_string()))
+            }
+        }
+        crate::app::PromptKind::Track => parse_track(&buffer),
+        crate::app::PromptKind::Edit { id } => parse_edit(id, &buffer),
         crate::app::PromptKind::Search => {
             model.search = buffer;
             None
         }
+    }
+}
+
+fn parse_track(buffer: &str) -> Option<Cmd> {
+    // Accept: "HH:MM-HH:MM tag1 tag2" or "HH:MM - HH:MM tag1 tag2"
+    let trimmed = buffer.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    // Find the start..end range as the first two tokens separated by '-'
+    let (range, tag_str) = match trimmed.split_once(' ') {
+        Some((r, rest)) => {
+            // Range might be "HH:MM-HH:MM" (no spaces) — single token.
+            if r.contains('-') {
+                (r.to_string(), rest)
+            } else {
+                // Could be "HH:MM - HH:MM rest" — first 3 tokens form the range
+                let mut parts = trimmed.splitn(4, ' ');
+                let a = parts.next()?;
+                let dash = parts.next()?;
+                let b = parts.next()?;
+                if dash != "-" {
+                    return None;
+                }
+                let rest = parts.next().unwrap_or("");
+                (format!("{a}-{b}"), rest)
+            }
+        }
+        None => {
+            // No spaces at all — must contain '-' as separator
+            if trimmed.contains('-') {
+                (trimmed.to_string(), "")
+            } else {
+                return None;
+            }
+        }
+    };
+    let (start, end) = range.split_once('-')?;
+    let start = start.trim().to_string();
+    let end = end.trim().to_string();
+    if start.is_empty() || end.is_empty() {
+        return None;
+    }
+    let tags: Vec<String> = shlex::split(tag_str.trim()).unwrap_or_default();
+    Some(Cmd::Track { start, end, tags })
+}
+
+fn parse_edit(id: u32, buffer: &str) -> Option<Cmd> {
+    let trimmed = buffer.trim();
+    let (cmd_word, arg) = trimmed.split_once(' ')?;
+    let arg = arg.trim();
+    if arg.is_empty() {
+        return None;
+    }
+    match cmd_word {
+        "move" | "m" => Some(Cmd::MoveStart(id, arg.to_string())),
+        "shorten" | "s" => Some(Cmd::Shorten(id, arg.to_string())),
+        "lengthen" | "l" => Some(Cmd::Lengthen(id, arg.to_string())),
+        _ => None,
     }
 }
 
@@ -214,6 +283,34 @@ fn apply_action(action: Action, model: &mut Model) -> Option<Cmd> {
             if let Some(id) = current_id(model) {
                 model.mode = Mode::Prompt {
                     kind: crate::app::PromptKind::TagAdd { id },
+                    buffer: String::new(),
+                    cursor: 0,
+                };
+            }
+            None
+        }
+        Action::UntagPrompt => {
+            if let Some(id) = current_id(model) {
+                model.mode = Mode::Prompt {
+                    kind: crate::app::PromptKind::TagRemove { id },
+                    buffer: String::new(),
+                    cursor: 0,
+                };
+            }
+            None
+        }
+        Action::TrackPrompt => {
+            model.mode = Mode::Prompt {
+                kind: crate::app::PromptKind::Track,
+                buffer: String::new(),
+                cursor: 0,
+            };
+            None
+        }
+        Action::EditPrompt => {
+            if let Some(id) = current_id(model) {
+                model.mode = Mode::Prompt {
+                    kind: crate::app::PromptKind::Edit { id },
                     buffer: String::new(),
                     cursor: 0,
                 };
@@ -700,5 +797,133 @@ mod tests {
             assert_eq!(*cursor, 4);
             assert_eq!(buffer, "meet");
         }
+    }
+
+    #[test]
+    fn untag_prompt_noop_when_no_selection() {
+        let mut m = model_with(3);
+        m.selected = None;
+        update(Msg::Action(Action::UntagPrompt), &mut m);
+        assert_eq!(m.mode, Mode::Normal);
+    }
+
+    #[test]
+    fn untag_prompt_then_submit_emits_tag_remove() {
+        let mut m = model_with(3);
+        m.selected = Some(1);
+        update(Msg::Action(Action::UntagPrompt), &mut m);
+        for c in "old".chars() {
+            update(Msg::PromptChar(c), &mut m);
+        }
+        let cmd = update(Msg::PromptSubmit, &mut m);
+        assert_eq!(cmd, Some(Cmd::TagRemove(2, "old".into())));
+    }
+
+    #[test]
+    fn track_prompt_then_submit_parses_range_and_tags() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::TrackPrompt), &mut m);
+        for c in "09:00-10:30 meeting CBF".chars() {
+            update(Msg::PromptChar(c), &mut m);
+        }
+        let cmd = update(Msg::PromptSubmit, &mut m);
+        assert_eq!(
+            cmd,
+            Some(Cmd::Track {
+                start: "09:00".into(),
+                end: "10:30".into(),
+                tags: vec!["meeting".into(), "CBF".into()],
+            })
+        );
+    }
+
+    #[test]
+    fn track_prompt_accepts_spaces_around_dash() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::TrackPrompt), &mut m);
+        for c in "09:00 - 10:30 a b".chars() {
+            update(Msg::PromptChar(c), &mut m);
+        }
+        let cmd = update(Msg::PromptSubmit, &mut m);
+        assert_eq!(
+            cmd,
+            Some(Cmd::Track {
+                start: "09:00".into(),
+                end: "10:30".into(),
+                tags: vec!["a".into(), "b".into()],
+            })
+        );
+    }
+
+    #[test]
+    fn track_prompt_no_tags_ok() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::TrackPrompt), &mut m);
+        for c in "09:00-10:30".chars() {
+            update(Msg::PromptChar(c), &mut m);
+        }
+        let cmd = update(Msg::PromptSubmit, &mut m);
+        assert_eq!(
+            cmd,
+            Some(Cmd::Track {
+                start: "09:00".into(),
+                end: "10:30".into(),
+                tags: vec![],
+            })
+        );
+    }
+
+    #[test]
+    fn track_prompt_invalid_is_no_op() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::TrackPrompt), &mut m);
+        for c in "garbage".chars() {
+            update(Msg::PromptChar(c), &mut m);
+        }
+        let cmd = update(Msg::PromptSubmit, &mut m);
+        assert_eq!(cmd, None);
+    }
+
+    #[test]
+    fn edit_prompt_move() {
+        let mut m = model_with(3);
+        m.selected = Some(0);
+        update(Msg::Action(Action::EditPrompt), &mut m);
+        for c in "move 14:00".chars() {
+            update(Msg::PromptChar(c), &mut m);
+        }
+        let cmd = update(Msg::PromptSubmit, &mut m);
+        assert_eq!(cmd, Some(Cmd::MoveStart(1, "14:00".into())));
+    }
+
+    #[test]
+    fn edit_prompt_shorten_lengthen() {
+        let mut m = model_with(3);
+        m.selected = Some(0);
+        update(Msg::Action(Action::EditPrompt), &mut m);
+        for c in "shorten 30min".chars() {
+            update(Msg::PromptChar(c), &mut m);
+        }
+        let cmd = update(Msg::PromptSubmit, &mut m);
+        assert_eq!(cmd, Some(Cmd::Shorten(1, "30min".into())));
+
+        update(Msg::Action(Action::EditPrompt), &mut m);
+        for c in "lengthen 15min".chars() {
+            update(Msg::PromptChar(c), &mut m);
+        }
+        let cmd = update(Msg::PromptSubmit, &mut m);
+        assert_eq!(cmd, Some(Cmd::Lengthen(1, "15min".into())));
+    }
+
+    #[test]
+    fn edit_prompt_unknown_command_is_no_op() {
+        let mut m = model_with(3);
+        m.selected = Some(0);
+        update(Msg::Action(Action::EditPrompt), &mut m);
+        for c in "frobnicate 5min".chars() {
+            update(Msg::PromptChar(c), &mut m);
+        }
+        let cmd = update(Msg::PromptSubmit, &mut m);
+        assert_eq!(cmd, None);
     }
 }

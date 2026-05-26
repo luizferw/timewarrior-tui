@@ -16,6 +16,9 @@ Actions
   x                  stop current tracking
   c                  continue (selected, else last)
   t                  add tag to selected
+  T                  untag (remove tag) from selected
+  n                  new retroactive interval (HH:MM-HH:MM tags)
+  e                  edit selected (move|shorten|lengthen <arg>)
   d                  delete selected
   /                  search by tag
   ?                  this help

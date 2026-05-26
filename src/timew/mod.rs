@@ -60,6 +60,34 @@ pub fn delete(id: u32) -> Result<String, TimewError> {
     run_timew(&["delete", &at])
 }
 
+pub fn tag_remove(id: u32, tag: &str) -> Result<String, TimewError> {
+    let at = format!("@{id}");
+    run_timew(&["untag", &at, tag])
+}
+
+pub fn track(start: &str, end: &str, tags: &[String]) -> Result<String, TimewError> {
+    let mut args = vec!["track", start, "-", end];
+    for t in tags {
+        args.push(t.as_str());
+    }
+    run_timew(&args)
+}
+
+pub fn move_start(id: u32, when: &str) -> Result<String, TimewError> {
+    let at = format!("@{id}");
+    run_timew(&["move", &at, when])
+}
+
+pub fn shorten(id: u32, dur: &str) -> Result<String, TimewError> {
+    let at = format!("@{id}");
+    run_timew(&["shorten", &at, dur])
+}
+
+pub fn lengthen(id: u32, dur: &str) -> Result<String, TimewError> {
+    let at = format!("@{id}");
+    run_timew(&["lengthen", &at, dur])
+}
+
 pub fn is_available() -> bool {
     !matches!(run_timew(&["--version"]), Err(TimewError::NotFound))
 }
