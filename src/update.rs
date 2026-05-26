@@ -82,6 +82,38 @@ fn apply_action(action: Action, model: &mut Model) -> Option<Cmd> {
             model.mode = Mode::Normal;
             None
         }
+        Action::Stop => Some(Cmd::Stop),
+        Action::Continue => {
+            match current_id(model) {
+                Some(id) => Some(Cmd::ContinueAt(id)),
+                None => Some(Cmd::ContinueLast),
+            }
+        }
+        Action::DeletePrompt => {
+            if let Some(id) = current_id(model) {
+                model.mode = Mode::Confirm {
+                    action: crate::app::ConfirmAction::DeleteInterval(id),
+                };
+            }
+            None
+        }
+        Action::ConfirmYes => {
+            if let Mode::Confirm { action } = &model.mode {
+                let cmd = match action {
+                    crate::app::ConfirmAction::DeleteInterval(id) => Some(Cmd::Delete(*id)),
+                };
+                model.mode = Mode::Normal;
+                cmd
+            } else {
+                None
+            }
+        }
+        Action::ConfirmNo => {
+            if matches!(model.mode, Mode::Confirm { .. }) {
+                model.mode = Mode::Normal;
+            }
+            None
+        }
         _ => None,
     }
 }
@@ -228,6 +260,52 @@ mod tests {
         update(Msg::Action(Action::Help), &mut m);
         assert_eq!(m.mode, Mode::Help);
         update(Msg::Action(Action::CloseOverlay), &mut m);
+        assert_eq!(m.mode, Mode::Normal);
+    }
+
+    use crate::app::ConfirmAction;
+
+    #[test]
+    fn stop_returns_stop_cmd() {
+        let mut m = model_with(0);
+        let cmd = update(Msg::Action(Action::Stop), &mut m);
+        assert_eq!(cmd, Some(Cmd::Stop));
+    }
+
+    #[test]
+    fn continue_with_selection_uses_id() {
+        let mut m = model_with(3);
+        m.selected = Some(2);
+        let cmd = update(Msg::Action(Action::Continue), &mut m);
+        assert_eq!(cmd, Some(Cmd::ContinueAt(3)));
+    }
+
+    #[test]
+    fn continue_without_selection_uses_last() {
+        let mut m = model_with(3);
+        m.selected = None;
+        let cmd = update(Msg::Action(Action::Continue), &mut m);
+        assert_eq!(cmd, Some(Cmd::ContinueLast));
+    }
+
+    #[test]
+    fn delete_flow_opens_confirm_then_yes_emits_delete() {
+        let mut m = model_with(3);
+        m.selected = Some(0);
+        update(Msg::Action(Action::DeletePrompt), &mut m);
+        assert_eq!(m.mode, Mode::Confirm { action: ConfirmAction::DeleteInterval(1) });
+        let cmd = update(Msg::Action(Action::ConfirmYes), &mut m);
+        assert_eq!(cmd, Some(Cmd::Delete(1)));
+        assert_eq!(m.mode, Mode::Normal);
+    }
+
+    #[test]
+    fn confirm_no_returns_to_normal_without_cmd() {
+        let mut m = model_with(3);
+        m.selected = Some(0);
+        update(Msg::Action(Action::DeletePrompt), &mut m);
+        let cmd = update(Msg::Action(Action::ConfirmNo), &mut m);
+        assert_eq!(cmd, None);
         assert_eq!(m.mode, Mode::Normal);
     }
 }
