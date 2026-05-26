@@ -34,6 +34,7 @@ pub enum Mode {
     Prompt {
         kind: PromptKind,
         buffer: String,
+        cursor: usize,    // byte index into buffer (UTF-8 safe insertion / deletion)
     },
     Confirm {
         action: ConfirmAction,

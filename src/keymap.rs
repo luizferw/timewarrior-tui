@@ -42,6 +42,10 @@ fn prompt(key: KeyEvent) -> Option<Msg> {
         (KeyCode::Backspace, _) => Some(Msg::PromptBackspace),
         (KeyCode::Char('u'), KeyModifiers::CONTROL) => Some(Msg::PromptClear),
         (KeyCode::Char('w'), KeyModifiers::CONTROL) => Some(Msg::PromptDeleteWord),
+        (KeyCode::Left, _) | (KeyCode::Char('b'), KeyModifiers::CONTROL) => Some(Msg::PromptLeft),
+        (KeyCode::Right, _) | (KeyCode::Char('f'), KeyModifiers::CONTROL) => Some(Msg::PromptRight),
+        (KeyCode::Home, _) | (KeyCode::Char('a'), KeyModifiers::CONTROL) => Some(Msg::PromptHome),
+        (KeyCode::End, _) | (KeyCode::Char('e'), KeyModifiers::CONTROL) => Some(Msg::PromptEnd),
         (KeyCode::Char(c), m) if !m.contains(KeyModifiers::CONTROL) => Some(Msg::PromptChar(c)),
         _ => None,
     }
@@ -93,6 +97,7 @@ mod tests {
         let m = Mode::Prompt {
             kind: PromptKind::Start,
             buffer: String::new(),
+            cursor: 0,
         };
         assert!(matches!(translate(k('a'), &m), Some(Msg::PromptChar('a'))));
     }
@@ -102,8 +107,56 @@ mod tests {
         let m = Mode::Prompt {
             kind: PromptKind::Start,
             buffer: String::new(),
+            cursor: 0,
         };
         assert!(matches!(translate(ctrl('w'), &m), Some(Msg::PromptDeleteWord)));
+    }
+
+    #[test]
+    fn prompt_left_routes_to_prompt_left() {
+        let m = Mode::Prompt {
+            kind: PromptKind::Start,
+            buffer: String::new(),
+            cursor: 0,
+        };
+        assert!(matches!(
+            translate(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE), &m),
+            Some(Msg::PromptLeft)
+        ));
+        assert!(matches!(translate(ctrl('b'), &m), Some(Msg::PromptLeft)));
+    }
+
+    #[test]
+    fn prompt_right_routes_to_prompt_right() {
+        let m = Mode::Prompt {
+            kind: PromptKind::Start,
+            buffer: String::new(),
+            cursor: 0,
+        };
+        assert!(matches!(
+            translate(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE), &m),
+            Some(Msg::PromptRight)
+        ));
+        assert!(matches!(translate(ctrl('f'), &m), Some(Msg::PromptRight)));
+    }
+
+    #[test]
+    fn prompt_home_end() {
+        let m = Mode::Prompt {
+            kind: PromptKind::Start,
+            buffer: String::new(),
+            cursor: 0,
+        };
+        assert!(matches!(
+            translate(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE), &m),
+            Some(Msg::PromptHome)
+        ));
+        assert!(matches!(translate(ctrl('a'), &m), Some(Msg::PromptHome)));
+        assert!(matches!(
+            translate(KeyEvent::new(KeyCode::End, KeyModifiers::NONE), &m),
+            Some(Msg::PromptEnd)
+        ));
+        assert!(matches!(translate(ctrl('e'), &m), Some(Msg::PromptEnd)));
     }
 
     #[test]

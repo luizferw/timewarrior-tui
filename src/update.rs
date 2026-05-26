@@ -6,28 +6,80 @@ pub fn update(msg: Msg, model: &mut Model) -> Option<Cmd> {
     match msg {
         Msg::Action(a) => apply_action(a, model),
         Msg::PromptChar(c) => {
-            if let Mode::Prompt { buffer, .. } = &mut model.mode {
-                buffer.push(c);
+            if let Mode::Prompt { buffer, cursor, .. } = &mut model.mode {
+                buffer.insert(*cursor, c);
+                *cursor += c.len_utf8();
             }
             None
         }
         Msg::PromptBackspace => {
-            if let Mode::Prompt { buffer, .. } = &mut model.mode {
-                buffer.pop();
+            if let Mode::Prompt { buffer, cursor, .. } = &mut model.mode {
+                if *cursor > 0 {
+                    // find the previous char boundary
+                    let prev = buffer[..*cursor]
+                        .char_indices()
+                        .next_back()
+                        .map(|(i, _)| i)
+                        .unwrap_or(0);
+                    buffer.replace_range(prev..*cursor, "");
+                    *cursor = prev;
+                }
             }
             None
         }
         Msg::PromptClear => {
-            if let Mode::Prompt { buffer, .. } = &mut model.mode {
+            if let Mode::Prompt { buffer, cursor, .. } = &mut model.mode {
                 buffer.clear();
+                *cursor = 0;
             }
             None
         }
         Msg::PromptDeleteWord => {
-            if let Mode::Prompt { buffer, .. } = &mut model.mode {
-                let trimmed = buffer.trim_end_matches(' ');
-                let cut = trimmed.rfind(' ').map_or(0, |i| i + 1);
-                buffer.truncate(cut);
+            if let Mode::Prompt { buffer, cursor, .. } = &mut model.mode {
+                // Delete the word ending at `cursor`: skip trailing spaces, then skip non-spaces.
+                let left = &buffer[..*cursor];
+                let trimmed_end = left.trim_end_matches(' ').len();
+                let new_cursor = left[..trimmed_end].rfind(' ').map_or(0, |i| i + 1);
+                buffer.replace_range(new_cursor..*cursor, "");
+                *cursor = new_cursor;
+            }
+            None
+        }
+        Msg::PromptLeft => {
+            if let Mode::Prompt { buffer, cursor, .. } = &mut model.mode {
+                if *cursor > 0 {
+                    let prev = buffer[..*cursor]
+                        .char_indices()
+                        .next_back()
+                        .map(|(i, _)| i)
+                        .unwrap_or(0);
+                    *cursor = prev;
+                }
+            }
+            None
+        }
+        Msg::PromptRight => {
+            if let Mode::Prompt { buffer, cursor, .. } = &mut model.mode {
+                if *cursor < buffer.len() {
+                    let next = buffer[*cursor..]
+                        .char_indices()
+                        .nth(1)
+                        .map(|(i, _)| *cursor + i)
+                        .unwrap_or(buffer.len());
+                    *cursor = next;
+                }
+            }
+            None
+        }
+        Msg::PromptHome => {
+            if let Mode::Prompt { cursor, .. } = &mut model.mode {
+                *cursor = 0;
+            }
+            None
+        }
+        Msg::PromptEnd => {
+            if let Mode::Prompt { buffer, cursor, .. } = &mut model.mode {
+                *cursor = buffer.len();
             }
             None
         }
@@ -82,7 +134,7 @@ fn current_id(model: &Model) -> Option<u32> {
 
 fn submit_prompt(model: &mut Model) -> Option<Cmd> {
     let (kind, buffer) = match std::mem::replace(&mut model.mode, Mode::Normal) {
-        Mode::Prompt { kind, buffer } => (kind, buffer),
+        Mode::Prompt { kind, buffer, .. } => (kind, buffer),
         other => {
             model.mode = other;
             return None;
@@ -154,6 +206,7 @@ fn apply_action(action: Action, model: &mut Model) -> Option<Cmd> {
             model.mode = Mode::Prompt {
                 kind: crate::app::PromptKind::Start,
                 buffer: String::new(),
+                cursor: 0,
             };
             None
         }
@@ -162,14 +215,18 @@ fn apply_action(action: Action, model: &mut Model) -> Option<Cmd> {
                 model.mode = Mode::Prompt {
                     kind: crate::app::PromptKind::TagAdd { id },
                     buffer: String::new(),
+                    cursor: 0,
                 };
             }
             None
         }
         Action::SearchPrompt => {
+            let buffer = model.search.clone();
+            let cursor = buffer.len();
             model.mode = Mode::Prompt {
                 kind: crate::app::PromptKind::Search,
-                buffer: model.search.clone(),
+                buffer,
+                cursor,
             };
             None
         }
@@ -348,7 +405,7 @@ mod tests {
         m.search = "meet".into();
         update(Msg::Action(Action::SearchPrompt), &mut m);
         match &m.mode {
-            Mode::Prompt { buffer, kind: PromptKind::Search } => assert_eq!(buffer, "meet"),
+            Mode::Prompt { buffer, kind: PromptKind::Search, .. } => assert_eq!(buffer, "meet"),
             other => panic!("unexpected: {other:?}"),
         }
     }
@@ -547,5 +604,101 @@ mod tests {
             cmd,
             Some(Cmd::Refresh { range: crate::app::RangeKind::Week })
         ));
+    }
+
+    #[test]
+    fn prompt_left_moves_cursor_back() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::StartPrompt), &mut m);
+        update(Msg::PromptChar('h'), &mut m);
+        update(Msg::PromptChar('i'), &mut m);
+        update(Msg::PromptLeft, &mut m);
+        if let Mode::Prompt { cursor, buffer, .. } = &m.mode {
+            assert_eq!(*cursor, 1);
+            assert_eq!(buffer, "hi");
+        } else {
+            panic!();
+        }
+    }
+
+    #[test]
+    fn prompt_left_clamps_at_zero() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::StartPrompt), &mut m);
+        update(Msg::PromptLeft, &mut m);
+        update(Msg::PromptLeft, &mut m);
+        if let Mode::Prompt { cursor, .. } = &m.mode {
+            assert_eq!(*cursor, 0);
+        }
+    }
+
+    #[test]
+    fn prompt_right_clamps_at_end() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::StartPrompt), &mut m);
+        update(Msg::PromptChar('a'), &mut m);
+        update(Msg::PromptRight, &mut m);
+        update(Msg::PromptRight, &mut m);
+        if let Mode::Prompt { cursor, .. } = &m.mode {
+            assert_eq!(*cursor, 1);
+        }
+    }
+
+    #[test]
+    fn prompt_home_end_jump_extremes() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::StartPrompt), &mut m);
+        for c in "hello".chars() {
+            update(Msg::PromptChar(c), &mut m);
+        }
+        update(Msg::PromptHome, &mut m);
+        if let Mode::Prompt { cursor, .. } = &m.mode {
+            assert_eq!(*cursor, 0);
+        }
+        update(Msg::PromptEnd, &mut m);
+        if let Mode::Prompt { cursor, .. } = &m.mode {
+            assert_eq!(*cursor, 5);
+        }
+    }
+
+    #[test]
+    fn prompt_insert_in_middle() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::StartPrompt), &mut m);
+        for c in "ac".chars() {
+            update(Msg::PromptChar(c), &mut m);
+        }
+        update(Msg::PromptLeft, &mut m);
+        update(Msg::PromptChar('b'), &mut m);
+        if let Mode::Prompt { buffer, cursor, .. } = &m.mode {
+            assert_eq!(buffer, "abc");
+            assert_eq!(*cursor, 2);
+        }
+    }
+
+    #[test]
+    fn prompt_backspace_in_middle() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::StartPrompt), &mut m);
+        for c in "abc".chars() {
+            update(Msg::PromptChar(c), &mut m);
+        }
+        update(Msg::PromptLeft, &mut m);  // cursor at 2 (between b and c)
+        update(Msg::PromptBackspace, &mut m);
+        if let Mode::Prompt { buffer, cursor, .. } = &m.mode {
+            assert_eq!(buffer, "ac");
+            assert_eq!(*cursor, 1);
+        }
+    }
+
+    #[test]
+    fn search_prompt_prefill_puts_cursor_at_end() {
+        let mut m = model_with(0);
+        m.search = "meet".into();
+        update(Msg::Action(Action::SearchPrompt), &mut m);
+        if let Mode::Prompt { cursor, buffer, .. } = &m.mode {
+            assert_eq!(*cursor, 4);
+            assert_eq!(buffer, "meet");
+        }
     }
 }
