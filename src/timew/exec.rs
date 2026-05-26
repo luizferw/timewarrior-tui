@@ -32,6 +32,28 @@ impl From<serde_json::Error> for TimewError {
     }
 }
 
+use std::process::Command;
+
+pub fn run_timew(args: &[&str]) -> Result<String, TimewError> {
+    let output = Command::new("timew")
+        .args(args)
+        .output()
+        .map_err(|e| {
+            if e.kind() == io::ErrorKind::NotFound {
+                TimewError::NotFound
+            } else {
+                TimewError::Spawn(e)
+            }
+        })?;
+    if !output.status.success() {
+        return Err(TimewError::NonZeroExit {
+            code: output.status.code(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -48,5 +70,16 @@ mod tests {
             stderr: "There is no active time tracking.\nsecond line\n".into(),
         };
         assert_eq!(e.to_string(), "timew exited 2: There is no active time tracking.");
+    }
+
+    #[test]
+    fn run_timew_returns_version_string() {
+        match run_timew(&["--version"]) {
+            Ok(out) => assert!(out.trim().split('.').count() >= 2, "version: {out:?}"),
+            Err(TimewError::NotFound) => {
+                eprintln!("skipping: timew not installed");
+            }
+            Err(e) => panic!("unexpected error: {e}"),
+        }
     }
 }
