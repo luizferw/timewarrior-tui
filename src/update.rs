@@ -38,7 +38,41 @@ pub fn update(msg: Msg, model: &mut Model) -> Option<Cmd> {
             None
         }
         Msg::PromptSubmit => submit_prompt(model),
-        _ => None,
+        Msg::Refreshed(intervals) => {
+            model.intervals = intervals;
+            model.pending = false;
+            let len = model.intervals.len();
+            if len == 0 {
+                model.selected = None;
+            } else if let Some(s) = model.selected {
+                if s >= len {
+                    model.selected = Some(len - 1);
+                }
+            }
+            None
+        }
+        Msg::TimewDone(Ok(_)) => {
+            model.pending = false;
+            Some(Cmd::Refresh { range: model.range })
+        }
+        Msg::TimewDone(Err(e)) => {
+            model.pending = false;
+            model.last_error = Some(crate::app::Toast {
+                message: e.to_string(),
+                created: std::time::Instant::now(),
+            });
+            None
+        }
+        Msg::Tick => {
+            if let Some(t) = &model.last_error {
+                if t.created.elapsed() >= std::time::Duration::from_secs(3) {
+                    model.last_error = None;
+                }
+            }
+            None
+        }
+        Msg::AutoRefresh => Some(Cmd::Refresh { range: model.range }),
+        Msg::Resize | Msg::Key(_) => None,
     }
 }
 
@@ -450,5 +484,68 @@ mod tests {
         update(Msg::PromptChar('z'), &mut m);
         update(Msg::PromptCancel, &mut m);
         assert_eq!(m.mode, Mode::Normal);
+    }
+
+    use crate::timew::TimewError;
+
+    #[test]
+    fn refreshed_replaces_intervals_clears_pending() {
+        let mut m = model_with(0);
+        m.pending = true;
+        update(Msg::Refreshed(vec![iv(7), iv(8)]), &mut m);
+        assert_eq!(m.intervals.len(), 2);
+        assert!(!m.pending);
+    }
+
+    #[test]
+    fn refreshed_clamps_selection() {
+        let mut m = model_with(5);
+        m.selected = Some(4);
+        update(Msg::Refreshed(vec![iv(1), iv(2)]), &mut m);
+        assert_eq!(m.selected, Some(1));
+    }
+
+    #[test]
+    fn refreshed_empty_clears_selection() {
+        let mut m = model_with(3);
+        m.selected = Some(0);
+        update(Msg::Refreshed(vec![]), &mut m);
+        assert_eq!(m.selected, None);
+    }
+
+    #[test]
+    fn timew_done_ok_triggers_refresh() {
+        let mut m = model_with(0);
+        m.pending = true;
+        let cmd = update(Msg::TimewDone(Ok("ok".into())), &mut m);
+        assert!(matches!(cmd, Some(Cmd::Refresh { .. })));
+        assert!(!m.pending);
+    }
+
+    #[test]
+    fn timew_done_err_sets_toast_no_cmd() {
+        let mut m = model_with(0);
+        m.pending = true;
+        let cmd = update(
+            Msg::TimewDone(Err(TimewError::NonZeroExit {
+                code: Some(2),
+                stderr: "nothing tracked".into(),
+            })),
+            &mut m,
+        );
+        assert!(cmd.is_none());
+        assert!(m.last_error.is_some());
+        assert!(!m.pending);
+    }
+
+    #[test]
+    fn auto_refresh_returns_refresh_with_current_range() {
+        let mut m = model_with(0);
+        m.range = crate::app::RangeKind::Week;
+        let cmd = update(Msg::AutoRefresh, &mut m);
+        assert!(matches!(
+            cmd,
+            Some(Cmd::Refresh { range: crate::app::RangeKind::Week })
+        ));
     }
 }
