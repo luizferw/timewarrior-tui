@@ -9,6 +9,10 @@ pub fn update(msg: Msg, model: &mut Model) -> Option<Cmd> {
     }
 }
 
+fn current_id(model: &Model) -> Option<u32> {
+    model.selected.and_then(|i| model.intervals.get(i)).map(|iv| iv.id)
+}
+
 fn apply_action(action: Action, model: &mut Model) -> Option<Cmd> {
     let len = model.intervals.len();
     match action {
@@ -46,6 +50,37 @@ fn apply_action(action: Action, model: &mut Model) -> Option<Cmd> {
         }
         Action::Refresh => {
             return Some(Cmd::Refresh { range: model.range });
+        }
+        Action::StartPrompt => {
+            model.mode = Mode::Prompt {
+                kind: crate::app::PromptKind::Start,
+                buffer: String::new(),
+            };
+            None
+        }
+        Action::TagPrompt => {
+            if let Some(id) = current_id(model) {
+                model.mode = Mode::Prompt {
+                    kind: crate::app::PromptKind::TagAdd { id },
+                    buffer: String::new(),
+                };
+            }
+            None
+        }
+        Action::SearchPrompt => {
+            model.mode = Mode::Prompt {
+                kind: crate::app::PromptKind::Search,
+                buffer: model.search.clone(),
+            };
+            None
+        }
+        Action::Help => {
+            model.mode = Mode::Help;
+            None
+        }
+        Action::CloseOverlay => {
+            model.mode = Mode::Normal;
+            None
         }
         _ => None,
     }
@@ -143,5 +178,56 @@ mod tests {
         let mut m = model_with(0);
         let cmd = update(Msg::Action(Action::Refresh), &mut m);
         assert!(matches!(cmd, Some(Cmd::Refresh { .. })));
+    }
+
+    use crate::app::PromptKind;
+
+    #[test]
+    fn start_prompt_opens_empty_buffer() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::StartPrompt), &mut m);
+        assert!(matches!(m.mode, Mode::Prompt { kind: PromptKind::Start, .. }));
+        if let Mode::Prompt { buffer, .. } = &m.mode {
+            assert_eq!(buffer, "");
+        }
+    }
+
+    #[test]
+    fn tag_prompt_uses_selected_id() {
+        let mut m = model_with(3);
+        m.selected = Some(1);
+        update(Msg::Action(Action::TagPrompt), &mut m);
+        match &m.mode {
+            Mode::Prompt { kind: PromptKind::TagAdd { id }, .. } => assert_eq!(*id, 2),
+            other => panic!("unexpected mode: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn tag_prompt_noop_when_nothing_selected() {
+        let mut m = model_with(3);
+        m.selected = None;
+        update(Msg::Action(Action::TagPrompt), &mut m);
+        assert_eq!(m.mode, Mode::Normal);
+    }
+
+    #[test]
+    fn search_prompt_prefills_with_current_search() {
+        let mut m = model_with(0);
+        m.search = "meet".into();
+        update(Msg::Action(Action::SearchPrompt), &mut m);
+        match &m.mode {
+            Mode::Prompt { buffer, kind: PromptKind::Search } => assert_eq!(buffer, "meet"),
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn help_then_close_returns_to_normal() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::Help), &mut m);
+        assert_eq!(m.mode, Mode::Help);
+        update(Msg::Action(Action::CloseOverlay), &mut m);
+        assert_eq!(m.mode, Mode::Normal);
     }
 }
