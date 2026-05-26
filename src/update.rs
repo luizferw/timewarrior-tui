@@ -32,6 +32,21 @@ fn apply_action(action: Action, model: &mut Model) -> Option<Cmd> {
             model.selected = Some(len - 1);
             None
         }
+        Action::DayPrev => {
+            model.day_offset -= 1;
+            return Some(Cmd::Refresh { range: model.range });
+        }
+        Action::DayNext => {
+            model.day_offset += 1;
+            return Some(Cmd::Refresh { range: model.range });
+        }
+        Action::TogglePeriod => {
+            model.range = model.range.toggled();
+            return Some(Cmd::Refresh { range: model.range });
+        }
+        Action::Refresh => {
+            return Some(Cmd::Refresh { range: model.range });
+        }
         _ => None,
     }
 }
@@ -104,5 +119,29 @@ mod tests {
         let mut m = model_with(0);
         update(Msg::Action(Action::Quit), &mut m);
         assert!(m.quit);
+    }
+
+    #[test]
+    fn day_prev_decrements_and_refreshes() {
+        let mut m = model_with(0);
+        let cmd = update(Msg::Action(Action::DayPrev), &mut m);
+        assert_eq!(m.day_offset, -1);
+        assert!(matches!(cmd, Some(Cmd::Refresh { .. })));
+    }
+
+    #[test]
+    fn toggle_period_flips_range() {
+        use crate::app::RangeKind;
+        let mut m = model_with(0);
+        let cmd = update(Msg::Action(Action::TogglePeriod), &mut m);
+        assert_eq!(m.range, RangeKind::Week);
+        assert!(matches!(cmd, Some(Cmd::Refresh { range: RangeKind::Week })));
+    }
+
+    #[test]
+    fn refresh_action_returns_refresh_cmd() {
+        let mut m = model_with(0);
+        let cmd = update(Msg::Action(Action::Refresh), &mut m);
+        assert!(matches!(cmd, Some(Cmd::Refresh { .. })));
     }
 }
