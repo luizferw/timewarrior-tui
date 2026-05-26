@@ -5,12 +5,77 @@ use crate::msg::{Action, Msg};
 pub fn update(msg: Msg, model: &mut Model) -> Option<Cmd> {
     match msg {
         Msg::Action(a) => apply_action(a, model),
+        Msg::PromptChar(c) => {
+            if let Mode::Prompt { buffer, .. } = &mut model.mode {
+                buffer.push(c);
+            }
+            None
+        }
+        Msg::PromptBackspace => {
+            if let Mode::Prompt { buffer, .. } = &mut model.mode {
+                buffer.pop();
+            }
+            None
+        }
+        Msg::PromptClear => {
+            if let Mode::Prompt { buffer, .. } = &mut model.mode {
+                buffer.clear();
+            }
+            None
+        }
+        Msg::PromptDeleteWord => {
+            if let Mode::Prompt { buffer, .. } = &mut model.mode {
+                let trimmed = buffer.trim_end_matches(' ');
+                let cut = trimmed.rfind(' ').map_or(0, |i| i + 1);
+                buffer.truncate(cut);
+            }
+            None
+        }
+        Msg::PromptCancel => {
+            if matches!(model.mode, Mode::Prompt { .. }) {
+                model.mode = Mode::Normal;
+            }
+            None
+        }
+        Msg::PromptSubmit => submit_prompt(model),
         _ => None,
     }
 }
 
 fn current_id(model: &Model) -> Option<u32> {
     model.selected.and_then(|i| model.intervals.get(i)).map(|iv| iv.id)
+}
+
+fn submit_prompt(model: &mut Model) -> Option<Cmd> {
+    let (kind, buffer) = match std::mem::replace(&mut model.mode, Mode::Normal) {
+        Mode::Prompt { kind, buffer } => (kind, buffer),
+        other => {
+            model.mode = other;
+            return None;
+        }
+    };
+    match kind {
+        crate::app::PromptKind::Start => {
+            let tags: Vec<String> = shlex::split(&buffer).unwrap_or_default();
+            if tags.is_empty() {
+                None
+            } else {
+                Some(Cmd::Start(tags))
+            }
+        }
+        crate::app::PromptKind::TagAdd { id } => {
+            let trimmed = buffer.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(Cmd::TagAdd(id, trimmed.to_string()))
+            }
+        }
+        crate::app::PromptKind::Search => {
+            model.search = buffer;
+            None
+        }
+    }
 }
 
 fn apply_action(action: Action, model: &mut Model) -> Option<Cmd> {
@@ -306,6 +371,84 @@ mod tests {
         update(Msg::Action(Action::DeletePrompt), &mut m);
         let cmd = update(Msg::Action(Action::ConfirmNo), &mut m);
         assert_eq!(cmd, None);
+        assert_eq!(m.mode, Mode::Normal);
+    }
+
+    #[test]
+    fn prompt_char_appends_to_buffer() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::StartPrompt), &mut m);
+        update(Msg::PromptChar('h'), &mut m);
+        update(Msg::PromptChar('i'), &mut m);
+        if let Mode::Prompt { buffer, .. } = &m.mode {
+            assert_eq!(buffer, "hi");
+        } else {
+            panic!();
+        }
+    }
+
+    #[test]
+    fn prompt_backspace_removes_last() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::StartPrompt), &mut m);
+        update(Msg::PromptChar('a'), &mut m);
+        update(Msg::PromptChar('b'), &mut m);
+        update(Msg::PromptBackspace, &mut m);
+        if let Mode::Prompt { buffer, .. } = &m.mode {
+            assert_eq!(buffer, "a");
+        }
+    }
+
+    #[test]
+    fn prompt_delete_word_removes_last_word() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::StartPrompt), &mut m);
+        for c in "foo bar ".chars() {
+            update(Msg::PromptChar(c), &mut m);
+        }
+        update(Msg::PromptDeleteWord, &mut m);
+        if let Mode::Prompt { buffer, .. } = &m.mode {
+            assert_eq!(buffer, "foo ");
+        }
+    }
+
+    #[test]
+    fn prompt_submit_start_parses_tags_with_quotes() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::StartPrompt), &mut m);
+        for c in r#""long tag" short"#.chars() {
+            update(Msg::PromptChar(c), &mut m);
+        }
+        let cmd = update(Msg::PromptSubmit, &mut m);
+        assert_eq!(cmd, Some(Cmd::Start(vec!["long tag".into(), "short".into()])));
+        assert_eq!(m.mode, Mode::Normal);
+    }
+
+    #[test]
+    fn prompt_submit_empty_start_is_no_op() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::StartPrompt), &mut m);
+        let cmd = update(Msg::PromptSubmit, &mut m);
+        assert_eq!(cmd, None);
+        assert_eq!(m.mode, Mode::Normal);
+    }
+
+    #[test]
+    fn prompt_submit_search_updates_search_no_cmd() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::SearchPrompt), &mut m);
+        update(Msg::PromptChar('x'), &mut m);
+        let cmd = update(Msg::PromptSubmit, &mut m);
+        assert_eq!(cmd, None);
+        assert_eq!(m.search, "x");
+    }
+
+    #[test]
+    fn prompt_cancel_drops_buffer_returns_normal() {
+        let mut m = model_with(0);
+        update(Msg::Action(Action::StartPrompt), &mut m);
+        update(Msg::PromptChar('z'), &mut m);
+        update(Msg::PromptCancel, &mut m);
         assert_eq!(m.mode, Mode::Normal);
     }
 }
